@@ -125,7 +125,7 @@ def criar_perfil_procuradores() -> dict[str, dict]:
             "preferidos": [1, 2, 4],
             "evitar": [0, 3],
             "dias_seguidos": False,
-            "junto_com": ["Dr. Eduardo Massarenti"],
+            "junto_com": [],
             "indisponiveis": set(),
             "pedidos_mes": set(),
             "qtd_segundas": 0,
@@ -164,20 +164,9 @@ def aplicar_pedidos_e_bloqueios_mes(
         dados["pedidos_mes"] = set(pedidos.get(nome, []))
 
 
-def ultimo_dia_e_segunda(ano: int, mes: int) -> bool:
-    ultimo_dia = calendar.monthrange(ano, mes)[1]
-    return date(ano, mes, ultimo_dia).weekday() == 0
-
-
-def dia_elegivel_no_mes(dia_info: dict, ano: int, mes: int) -> bool:
-    data_atual = dia_info["data"]
-    if data_atual.year == ano and data_atual.month == mes:
-        return True
-    if ultimo_dia_e_segunda(ano, mes):
-        ultimo_dia = date(ano, mes, calendar.monthrange(ano, mes)[1])
-        terca_seguinte = ultimo_dia + timedelta(days=1)
-        return data_atual == terca_seguinte
-    return False
+def dia_elegivel_na_semana(dia_info: dict) -> bool:
+    # Considera a semana completa (Domingo a Sábado), sem cortar na mudança de mês
+    return dia_info["conta_como_util"]
 
 
 def aplicar_reuniao_geral(
@@ -211,19 +200,14 @@ def aplicar_reuniao_geral(
 
 def pontuar_dias_semana(
     semana: list[dict],
-    nome_procurador: str,
     dados_procurador: dict,
-    ano: int,
-    mes: int,
 ) -> list[dict]:
     avaliacao_dias = []
     for dia_info in semana:
-        if not dia_elegivel_no_mes(dia_info, ano, mes):
+        if not dia_elegivel_na_semana(dia_info):
             continue
         data_atual = dia_info["data"]
         dia_sem = data_atual.weekday()
-        if not dia_info["conta_como_util"]:
-            continue
         if data_atual in dados_procurador["indisponiveis"]:
             continue
 
@@ -254,8 +238,6 @@ def escalar_procurador_na_semana(
     nome_procurador: str,
     dados_procurador: dict,
     meta_dias: int,
-    ano: int,
-    mes: int,
     ja_escalados_na_semana: list[date] | None = None,
 ) -> list[date]:
     if ja_escalados_na_semana is None:
@@ -269,7 +251,7 @@ def escalar_procurador_na_semana(
         return escolhidos
 
     candidatos = [
-        c for c in pontuar_dias_semana(semana, nome_procurador, dados_procurador, ano, mes)
+        c for c in pontuar_dias_semana(semana, dados_procurador)
         if c["data"] not in escolhidos
     ]
     if not candidatos:
@@ -332,12 +314,10 @@ def garantir_cobertura_minima_semana(
     semana: list[dict],
     procuradores: dict[str, dict],
     ordem_procuradores: list[str],
-    ano: int,
-    mes: int,
     dias_por_procurador_semana: dict[str, list[date]],
 ) -> None:
     for dia_info in semana:
-        if not dia_elegivel_no_mes(dia_info, ano, mes) or not dia_info["conta_como_util"]:
+        if not dia_elegivel_na_semana(dia_info):
             continue
         if len(dia_info["procuradores"]) == 0:
             data_alvo = dia_info["data"]
@@ -456,8 +436,9 @@ if "bloqueios" not in st.session_state:
     st.session_state.bloqueios = {nome: set() for nome in NOMES_PROCURADORES}
 if "pedidos" not in st.session_state:
     st.session_state.pedidos = {nome: set() for nome in NOMES_PROCURADORES}
-if "historico_escalados" not in st.session_state:
-    st.session_state.historico_escalados = {}
+# Guarda a última semana completa gerada de cada mês: chave (ano, mes) -> lista de dicts por dia
+if "ultima_semana_por_mes" not in st.session_state:
+    st.session_state.ultima_semana_por_mes = {}
 
 
 # --- BARRA LATERAL ---
@@ -602,38 +583,55 @@ with aba_resultado:
         feriados=st.session_state.feriados,
     )
 
-    for semana in semanas:
+    # Descobre a chave do mês anterior para puxar a última semana completa gerada dele
+    ano_ant, mes_ant = (ano - 1, 12) if mes == 1 else (ano, mes - 1)
+    ultima_semana_ant = st.session_state.ultima_semana_por_mes.get((ano_ant, mes_ant))
+
+    # Mapeia procuradores já alocados por data a partir da última semana do mês anterior
+    alocados_por_data_ant: dict[date, list[str]] = {}
+    if ultima_semana_ant:
+        for d_ant in ultima_semana_ant:
+            alocados_por_data_ant[d_ant["data"]] = list(d_ant["procuradores"])
+
+    for idx_sem, semana in enumerate(semanas):
         meta = definir_meta_dias_semana(semana)
         escalados_na_semana: dict[str, list[date]] = {}
 
-        # Puxa automaticamente o que já foi escalado em dias de OUTRO mês nesta mesma semana
-        for dia_info in semana:
-            if dia_info["no_mes"]:
-                continue
-            dt_ant = dia_info["data"]
-            procs_ant = st.session_state.historico_escalados.get(dt_ant, [])
-            for p_nome in procs_ant:
-                if p_nome not in dia_info["procuradores"]:
-                    dia_info["procuradores"].append(p_nome)
-                escalados_na_semana.setdefault(p_nome, []).append(dt_ant)
+        # Se for a 1ª semana do mês atual e existir a última semana do mês anterior,
+        # puxa e reaplica o que já foi escalado naquela mesma semana
+        if idx_sem == 0 and ultima_semana_ant:
+            for dia_info in semana:
+                procs_ant = alocados_por_data_ant.get(dia_info["data"], [])
+                for p_nome in procs_ant:
+                    if p_nome not in dia_info["procuradores"]:
+                        dia_info["procuradores"].append(p_nome)
+                    escalados_na_semana.setdefault(p_nome, []).append(dia_info["data"])
+                    if dia_info["data"].weekday() == 0:
+                        procuradores[p_nome]["qtd_segundas"] += 1
+                    elif dia_info["data"].weekday() == 4:
+                        procuradores[p_nome]["qtd_sextas"] += 1
 
         aplicar_reuniao_geral(semana, data_reuniao, procuradores, escalados_na_semana)
 
         for nome in NOMES_PROCURADORES:
             escalar_procurador_na_semana(
-                semana, nome, procuradores[nome], meta, ano, mes,
+                semana, nome, procuradores[nome], meta,
                 escalados_na_semana.get(nome, []),
             )
 
         garantir_cobertura_minima_semana(
-            semana, procuradores, NOMES_PROCURADORES, ano, mes, escalados_na_semana,
+            semana, procuradores, NOMES_PROCURADORES, escalados_na_semana,
         )
 
-    # Salva os dias deste mês no histórico para descontar a semana de virada no mês seguinte
-    for semana in semanas:
-        for dia_info in semana:
-            if dia_info["no_mes"]:
-                st.session_state.historico_escalados[dia_info["data"]] = list(dia_info["procuradores"])
+    # Salva a última semana completa deste mês para o mês seguinte puxar
+    if semanas:
+        st.session_state.ultima_semana_por_mes[(ano, mes)] = [
+            {
+                "data": d["data"],
+                "procuradores": list(d["procuradores"]),
+            }
+            for d in semanas[-1]
+        ]
 
     html_final = montar_html_escala(semanas, titulo_mes, observacoes.strip())
 
@@ -652,17 +650,17 @@ with aba_resultado:
             str(d["data"])
             for s in semanas
             for d in s
-            if dia_elegivel_no_mes(d, ano, mes) and d["conta_como_util"] and len(d["procuradores"]) == 0
+            if d["no_mes"] and dia_elegivel_na_semana(d) and len(d["procuradores"]) == 0
         ]
         if dias_sem_cob:
-            st.warning(f"Dias úteis elegíveis sem procurador: {dias_sem_cob}")
+            st.warning(f"Dias úteis do mês sem procurador: {dias_sem_cob}")
         else:
-            st.success("Todos os dias úteis elegíveis do mês possuem ao menos 1 procurador.")
+            st.success("Todos os dias úteis do mês possuem ao menos 1 procurador.")
 
         for nome, dados in procuradores.items():
             datas_proc = [
                 d["data"] for s in semanas for d in s
-                if dia_elegivel_no_mes(d, ano, mes) and nome in d["procuradores"]
+                if d["no_mes"] and nome in d["procuradores"]
             ]
             evitar_usados = [str(dt) for dt in datas_proc if dt.weekday() in dados["evitar"]]
             alertas = []
@@ -673,7 +671,7 @@ with aba_resultado:
             if evitar_usados:
                 alertas.append(f"usou dia 'evitar': {evitar_usados}")
             status = "OK" if not alertas else "ATENÇÃO: " + " | ".join(alertas)
-            st.write(f"• **{nome}** — Total: {len(datas_proc)} dias | 2ªs: {dados['qtd_segundas']} | 6ªs: {dados['qtd_sextas']} → {status}")
+            st.write(f"• **{nome}** — Total no mês: {len(datas_proc)} dias | 2ªs: {dados['qtd_segundas']} | 6ªs: {dados['qtd_sextas']} → {status}")
 
         excesso_semanal = []
         for idx_s, s in enumerate(semanas, start=1):
@@ -688,8 +686,8 @@ with aba_resultado:
         if excesso_semanal:
             st.warning("Atenção — procuradores com mais de 2 dias na mesma semana: " + " | ".join(excesso_semanal))
         else:
-            st.success("Nenhum procurador ultrapassou 2 dias na mesma semana (considerando a virada de mês).")
+            st.success("Nenhum procurador ultrapassou 2 dias na mesma semana.")
 
         if st.button("Limpar histórico de meses anteriores"):
-            st.session_state.historico_escalados = {}
+            st.session_state.ultima_semana_por_mes = {}
             st.rerun()
