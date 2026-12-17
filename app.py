@@ -173,9 +173,12 @@ def dia_elegivel_no_mes(dia_info: dict, ano: int, mes: int) -> bool:
     data_atual = dia_info["data"]
     if data_atual.year == ano and data_atual.month == mes:
         return True
-    if (data_atual.year, data_atual.month) > (ano, mes):
-        return ultimo_dia_e_segunda(ano, mes)
+    if ultimo_dia_e_segunda(ano, mes):
+        ultimo_dia = date(ano, mes, calendar.monthrange(ano, mes)[1])
+        terca_seguinte = ultimo_dia + timedelta(days=1)
+        return data_atual == terca_seguinte
     return False
+
 
 
 def aplicar_reuniao_geral(
@@ -259,10 +262,17 @@ def escalar_procurador_na_semana(
     if ja_escalados_na_semana is None:
         ja_escalados_na_semana = []
 
-    restantes = meta_dias - len(ja_escalados_na_semana)
+    '''restantes = meta_dias - len(ja_escalados_na_semana)
+    escolhidos: list[date] = list(ja_escalados_na_semana)
+    if restantes <= 0:
+        return escolhidos'''
+    teto_semana = 2
+    ja_tem_na_semana = len(ja_escalados_na_semana)
+    restantes = min(meta_dias, teto_semana) - ja_tem_na_semana
     escolhidos: list[date] = list(ja_escalados_na_semana)
     if restantes <= 0:
         return escolhidos
+
 
     candidatos = [
         c for c in pontuar_dias_semana(semana, nome_procurador, dados_procurador, ano, mes)
@@ -452,6 +462,9 @@ if "bloqueios" not in st.session_state:
     st.session_state.bloqueios = {nome: set() for nome in NOMES_PROCURADORES}
 if "pedidos" not in st.session_state:
     st.session_state.pedidos = {nome: set() for nome in NOMES_PROCURADORES}
+if "historico_escalados" not in st.session_state:
+    st.session_state.historico_escalados = {}  # dict[date, list[str]]
+
 
 
 # --- BARRA LATERAL: CONFIGURAÇÃO DO MÊS ---
@@ -596,7 +609,7 @@ with aba_resultado:
         feriados=st.session_state.feriados,
     )
 
-    for semana in semanas:
+    '''for semana in semanas:
         meta = definir_meta_dias_semana(semana)
         escalados_na_semana: dict[str, list[date]] = {}
         aplicar_reuniao_geral(semana, data_reuniao, procuradores, escalados_na_semana)
@@ -609,7 +622,39 @@ with aba_resultado:
 
         garantir_cobertura_minima_semana(
             semana, procuradores, NOMES_PROCURADORES, ano, mes, escalados_na_semana,
+        )'''
+for semana in semanas:
+        meta = definir_meta_dias_semana(semana)
+        escalados_na_semana: dict[str, list[date]] = {}
+
+        # Puxa automaticamente o que já foi escalado em dias de OUTRO mês nesta mesma semana
+        for dia_info in semana:
+            if dia_info["no_mes"]:
+                continue
+            dt_ant = dia_info["data"]
+            procs_ant = st.session_state.historico_escalados.get(dt_ant, [])
+            for p_nome in procs_ant:
+                if p_nome not in dia_info["procuradores"]:
+                    dia_info["procuradores"].append(p_nome)
+                escalados_na_semana.setdefault(p_nome, []).append(dt_ant)
+
+        aplicar_reuniao_geral(semana, data_reuniao, procuradores, escalados_na_semana)
+
+        for nome in NOMES_PROCURADORES:
+            escalar_procurador_na_semana(
+                semana, nome, procuradores[nome], meta, ano, mes,
+                escalados_na_semana.get(nome, []),
+            )
+
+        garantir_cobertura_minima_semana(
+            semana, procuradores, NOMES_PROCURADORES, ano, mes, escalados_na_semana,
         )
+
+    # Salva os dias deste mês no histórico para o próximo mês poder descontar a semana de virada
+    for semana in semanas:
+        for dia_info in semana:
+            if dia_info["no_mes"]:
+                st.session_state.historico_escalados[dia_info["data"]] = list(dia_info["procuradores"])
 
     html_final = montar_html_escala(semanas, titulo_mes, observacoes.strip())
 
