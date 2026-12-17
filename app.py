@@ -13,8 +13,23 @@ st.set_page_config(
 # --- DADOS BASE ---
 FERIADOS_GERAIS_PADRAO: dict[date, str] = {
     date(2027, 1, 1): "Confraternização Universal",
+    date(2027, 2, 8): "Ponte Carnaval",
     date(2027, 2, 9): "Carnaval",
-    date(2027, 2, 10): "Carnaval",
+    date(2027, 3, 26): "Sexta-Feira Santa",
+    date(2027, 4, 21): "Tiradentes",
+    date(2027, 5, 27): "Corpus Christi",
+    date(2027, 5, 28): "Ponte",
+    date(2027, 7, 9): "Revolução Constitucionalista de 1932",
+    date(2027, 9, 6): "Ponte",
+    date(2027, 9, 7): "Independência do Brasil",
+    date(2027, 10, 11): "Ponte",
+    date(2027, 10, 12): "Nossa Senhora Aparecida",
+    date(2027, 10, 29): "Servidor Público",
+    date(2027, 11, 1): "Ponte",
+    date(2027, 11, 2): "Dia de Finados",
+    date(2027, 11, 15): "Proclamação da República",
+    date(2027, 12, 24): "Véspera de Natal",
+    date(2027, 12, 31): "Vésperar de Confraternização Universal",
 }
 
 NOMES_PROCURADORES = [
@@ -110,7 +125,7 @@ def criar_perfil_procuradores() -> dict[str, dict]:
             "preferidos": [1, 2, 4],
             "evitar": [0, 3],
             "dias_seguidos": False,
-            "junto_com": [],
+            "junto_com": ["Dr. Eduardo Massarenti"],
             "indisponiveis": set(),
             "pedidos_mes": set(),
             "qtd_segundas": 0,
