@@ -13,23 +13,8 @@ st.set_page_config(
 # --- DADOS BASE ---
 FERIADOS_GERAIS_PADRAO: dict[date, str] = {
     date(2027, 1, 1): "Confraternização Universal",
-    date(2027, 2, 8): "Ponte Carnaval",
     date(2027, 2, 9): "Carnaval",
-    date(2027, 3, 26): "Sexta-Feira Santa",
-    date(2027, 4, 21): "Tiradentes",
-    date(2027, 5, 27): "Corpus Christi",
-    date(2027, 5, 28): "Ponte",
-    date(2027, 7, 9): "Revolução Constitucionalista de 1932",
-    date(2027, 9, 6): "Ponte",
-    date(2027, 9, 7): "Independência do Brasil",
-    date(2027, 10, 11): "Ponte",
-    date(2027, 10, 12): "Nossa Senhora Aparecida",
-    date(2027, 10, 29): "Servidor Público",
-    date(2027, 11, 1): "Ponte",
-    date(2027, 11, 2): "Dia de Finados",
-    date(2027, 11, 15): "Proclamação da República",
-    date(2027, 12, 24): "Véspera de Natal",
-    date(2027, 12, 31): "Vésperar de Confraternização Universal",
+    date(2027, 2, 10): "Carnaval",
 }
 
 NOMES_PROCURADORES = [
@@ -47,7 +32,7 @@ MESES_PT = {
 }
 
 
-# --- MOTOR DE REGRAS (#01# a #10#, #13# e #15#) ---
+# --- MOTOR DE REGRAS ---
 def gerar_semanas_mes(ano: int, mes: int) -> list[list[dict]]:
     cal = calendar.Calendar(firstweekday=6)
     semanas_raw = cal.monthdatescalendar(ano, mes)
@@ -180,7 +165,6 @@ def dia_elegivel_no_mes(dia_info: dict, ano: int, mes: int) -> bool:
     return False
 
 
-
 def aplicar_reuniao_geral(
     semana: list[dict],
     data_reuniao: date | None,
@@ -262,17 +246,12 @@ def escalar_procurador_na_semana(
     if ja_escalados_na_semana is None:
         ja_escalados_na_semana = []
 
-    '''restantes = meta_dias - len(ja_escalados_na_semana)
-    escolhidos: list[date] = list(ja_escalados_na_semana)
-    if restantes <= 0:
-        return escolhidos'''
     teto_semana = 2
     ja_tem_na_semana = len(ja_escalados_na_semana)
     restantes = min(meta_dias, teto_semana) - ja_tem_na_semana
     escolhidos: list[date] = list(ja_escalados_na_semana)
     if restantes <= 0:
         return escolhidos
-
 
     candidatos = [
         c for c in pontuar_dias_semana(semana, nome_procurador, dados_procurador, ano, mes)
@@ -455,7 +434,7 @@ def montar_html_escala(semanas: list[list[dict]], titulo: str, observacoes: str 
 </html>"""
 
 
-# --- ESTADO DA SESSÃO (MEMÓRIA ENQUANTO A PÁGINA ESTÁ ABERTA) ---
+# --- ESTADO DA SESSÃO ---
 if "feriados" not in st.session_state:
     st.session_state.feriados = dict(FERIADOS_GERAIS_PADRAO)
 if "bloqueios" not in st.session_state:
@@ -463,11 +442,10 @@ if "bloqueios" not in st.session_state:
 if "pedidos" not in st.session_state:
     st.session_state.pedidos = {nome: set() for nome in NOMES_PROCURADORES}
 if "historico_escalados" not in st.session_state:
-    st.session_state.historico_escalados = {}  # dict[date, list[str]]
+    st.session_state.historico_escalados = {}
 
 
-
-# --- BARRA LATERAL: CONFIGURAÇÃO DO MÊS ---
+# --- BARRA LATERAL ---
 with st.sidebar:
     st.header("Configuração do Mês")
     ano = st.number_input("Ano", min_value=2025, max_value=2035, value=2027, step=1)
@@ -609,21 +587,7 @@ with aba_resultado:
         feriados=st.session_state.feriados,
     )
 
-    '''for semana in semanas:
-        meta = definir_meta_dias_semana(semana)
-        escalados_na_semana: dict[str, list[date]] = {}
-        aplicar_reuniao_geral(semana, data_reuniao, procuradores, escalados_na_semana)
-
-        for nome in NOMES_PROCURADORES:
-            escalar_procurador_na_semana(
-                semana, nome, procuradores[nome], meta, ano, mes,
-                escalados_na_semana.get(nome, []),
-            )
-
-        garantir_cobertura_minima_semana(
-            semana, procuradores, NOMES_PROCURADORES, ano, mes, escalados_na_semana,
-        )'''
-for semana in semanas:
+    for semana in semanas:
         meta = definir_meta_dias_semana(semana)
         escalados_na_semana: dict[str, list[date]] = {}
 
@@ -650,7 +614,7 @@ for semana in semanas:
             semana, procuradores, NOMES_PROCURADORES, ano, mes, escalados_na_semana,
         )
 
-    # Salva os dias deste mês no histórico para o próximo mês poder descontar a semana de virada
+    # Salva os dias deste mês no histórico para descontar a semana de virada no mês seguinte
     for semana in semanas:
         for dia_info in semana:
             if dia_info["no_mes"]:
@@ -695,3 +659,22 @@ for semana in semanas:
                 alertas.append(f"usou dia 'evitar': {evitar_usados}")
             status = "OK" if not alertas else "ATENÇÃO: " + " | ".join(alertas)
             st.write(f"• **{nome}** — Total: {len(datas_proc)} dias | 2ªs: {dados['qtd_segundas']} | 6ªs: {dados['qtd_sextas']} → {status}")
+
+        excesso_semanal = []
+        for idx_s, s in enumerate(semanas, start=1):
+            contagem_sem = {}
+            for d in s:
+                for p_nome in d["procuradores"]:
+                    contagem_sem[p_nome] = contagem_sem.get(p_nome, 0) + 1
+            for p_nome, qtd in contagem_sem.items():
+                if qtd > 2:
+                    excesso_semanal.append(f"Semana {idx_s}: {p_nome} ({qtd} dias)")
+
+        if excesso_semanal:
+            st.warning("Atenção — procuradores com mais de 2 dias na mesma semana: " + " | ".join(excesso_semanal))
+        else:
+            st.success("Nenhum procurador ultrapassou 2 dias na mesma semana (considerando a virada de mês).")
+
+        if st.button("Limpar histórico de meses anteriores"):
+            st.session_state.historico_escalados = {}
+            st.rerun()
