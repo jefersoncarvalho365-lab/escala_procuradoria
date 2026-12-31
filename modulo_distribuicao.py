@@ -56,12 +56,12 @@ CARGOS_INICIAIS: list[dict] = [
 ]
 
 TIPOS_PROCESSO = {
-    "Comum (1.0)": {"peso": 1.0, "especialidade": "Geral"},
-    "MPSP / TCESP / Derivados (1.0)": {"peso": 1.0, "especialidade": "Procurador-Geral"},
-    "Execução Fiscal (1.0)": {"peso": 1.0, "especialidade": "Execução Fiscal"},
-    "Procon (1.0)": {"peso": 1.0, "especialidade": "Procon"},
-    "CPSPAD / Sindicância / PAD (1.0)": {"peso": 1.0, "especialidade": "CPSPAD"},
-    "Urgência / Prazo Curto (2.0)": {"peso": 2.0, "especialidade": "Geral"},
+    "Comum": {"peso": 1.0, "especialidade": "Geral"},
+    "MPSP / TCESP / Derivados": {"peso": 1.0, "especialidade": "Procurador-Geral"},
+    "Execução Fiscal": {"peso": 1.0, "especialidade": "Execução Fiscal"},
+    "Procon": {"peso": 1.0, "especialidade": "Procon"},
+    "CPSPAD / Sindicância / PAD": {"peso": 1.0, "especialidade": "CPSPAD"},
+    "Urgência / Prazo Curto": {"peso": 2.0, "especialidade": "Geral"},
 }
 
 
