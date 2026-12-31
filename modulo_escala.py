@@ -119,7 +119,7 @@ def escalar_procurador_na_semana(semana, nome, dados, meta_dias, ja_escalados=No
     return ja_escalados + escolhidos
 
 
-def garantir_cobertura_minima_semana(semana, procuradores, ordem, dias_por_proc):
+def garantir_cobertura_minima_semana(semana, procuradores, ordem, dias_por_proc, meta_dias: int = 2):
     for d in semana:
         if not d["conta_como_util"] or d["procuradores"]:
             continue
@@ -127,9 +127,13 @@ def garantir_cobertura_minima_semana(semana, procuradores, ordem, dias_por_proc)
         disp = [n for n in ordem if dt not in procuradores[n]["indisponiveis"]]
         if not disp:
             continue
-        escolhido = min(disp, key=lambda n: len(dias_por_proc.get(n, [])))
+        # Só escolhe quem ainda não atingiu a meta da semana (2 dias, ou 1 em semana com feriado terça/quinta)
+        abaixo_meta = [n for n in disp if len(dias_por_proc.get(n, [])) < meta_dias]
+        pool = abaixo_meta if abaixo_meta else disp
+        escolhido = min(pool, key=lambda n: len(dias_por_proc.get(n, [])))
         d["procuradores"].append(escolhido)
         dias_por_proc.setdefault(escolhido, []).append(dt)
+
 
 
 def montar_html_escala(semanas: list[list[dict]], titulo: str, observacoes: str = "") -> str:
@@ -275,9 +279,12 @@ def pagina_escala() -> None:
                             d["procuradores"].append(p)
                         esc_sem.setdefault(p, []).append(d["data"])
             aplicar_reuniao_geral(semana, data_reuniao, procuradores, esc_sem)
-            for nome in NOMES_PROCURADORES:
-                escalar_procurador_na_semana(semana, nome, procuradores[nome], meta, esc_sem.get(nome, []))
-            garantir_cobertura_minima_semana(semana, procuradores, NOMES_PROCURADORES, esc_sem)
+                        for nome in NOMES_PROCURADORES:
+                esc_sem[nome] = escalar_procurador_na_semana(
+                    semana, nome, procuradores[nome], meta, esc_sem.get(nome, [])
+                )
+            garantir_cobertura_minima_semana(semana, procuradores, NOMES_PROCURADORES, esc_sem, meta)
+
 
         ultima_sem_serializada = [
             {"data": d["data"].isoformat(), "procuradores": list(d["procuradores"])}
