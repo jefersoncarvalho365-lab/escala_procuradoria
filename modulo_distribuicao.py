@@ -5,6 +5,7 @@ import uuid
 from datetime import date, datetime
 import streamlit as st
 from core_dados import NOMES_PROCURADORES
+from core_sheets import CABECALHOS_PADRAO, salvar_ajustes_retorno, sobrescrever_aba
 from modulo_ferias import afastamentos_ativos_para_distribuicao
 
 CARGOS_DISPONIVEIS = [
@@ -70,7 +71,6 @@ def inicializar_estado_distribuicao() -> None:
     if "registro_processos" not in st.session_state:
         st.session_state.registro_processos = []
     if "ajustes_retorno" not in st.session_state:
-        # Guarda ajustes automáticos pela média quando alguém volta de afastamento
         st.session_state.ajustes_retorno = {}
 
 
@@ -81,12 +81,12 @@ def obter_cargo_vigente(
 ) -> str:
     candidatos = [
         h for h in historico_cargos
-        if h["procurador"] == procurador
-        and date.fromisoformat(h["vigente_desde"]) <= data_ref
+        if h.get("procurador") == procurador
+        and date.fromisoformat(str(h.get("vigente_desde", "2026-01-01"))[:10]) <= data_ref
     ]
     if not candidatos:
         return "Procurador(a) sem coordenação fixa"
-    candidatos.sort(key=lambda x: x["vigente_desde"])
+    candidatos.sort(key=lambda x: str(x.get("vigente_desde", ""))[:10])
     return candidatos[-1]["cargo"]
 
 
@@ -188,7 +188,10 @@ def pagina_distribuicao() -> None:
 
         # Situação de afastamentos na data
         if bloqueados:
-            with st.expander(f"Procuradores fora da distribuição em {data_ref.strftime('%d/%m/%Y')} ({len(bloqueados)})"):
+            with st.expander(
+                f"Procuradores fora da distribuição em {data_ref.strftime('%d/%m/%Y')} ({len(bloqueados)})",
+                expanded=True,
+            ):
                 for nome, b in bloqueados.items():
                     st.write(
                         f"• **{nome}** ({b['tipo']}) — parou em {b['parar_processos'].strftime('%d/%m/%Y')}, "
@@ -254,6 +257,7 @@ def pagina_distribuicao() -> None:
                     diferenca = media_ativa - cargas[proc_aj]
                     if diferenca > 0:
                         ajustes_retorno[proc_aj] = ajustes_retorno.get(proc_aj, 0.0) + diferenca
+                        salvar_ajustes_retorno(ajustes_retorno)
                         st.success(f"Carga de {proc_aj} ajustada para {media_ativa:.2f} (+{diferenca:.2f} de compensação).")
                         st.rerun()
                     else:
@@ -277,6 +281,11 @@ def pagina_distribuicao() -> None:
                     "motivo_regra": motivo_regra,
                     "observacao": obs_dist.strip(),
                 })
+                sobrescrever_aba(
+                    "registro_processos",
+                    CABECALHOS_PADRAO["registro_processos"],
+                    registros,
+                )
                 st.success(f"Registrado: {num_proc.strip()} → {destino_sugerido}")
                 st.rerun()
 
@@ -308,6 +317,11 @@ def pagina_distribuicao() -> None:
                     r["destinatario"] = novo_pg
                     r["status"] = "Distribuído"
                     r["motivo_regra"] = f"Lote retido repassado para {novo_pg}"
+                sobrescrever_aba(
+                    "registro_processos",
+                    CABECALHOS_PADRAO["registro_processos"],
+                    registros,
+                )
                 st.success(f"{len(retidos)} processo(s) repassado(s) para {novo_pg}.")
                 st.rerun()
 
@@ -334,6 +348,11 @@ def pagina_distribuicao() -> None:
                     "vigente_desde": dt_vig.isoformat(),
                     "observacao": obs_c.strip(),
                 })
+                sobrescrever_aba(
+                    "historico_cargos",
+                    CABECALHOS_PADRAO["historico_cargos"],
+                    historico_cargos,
+                )
                 st.success(f"Registrado: {p_cargo} → {n_cargo} a partir de {dt_vig.strftime('%d/%m/%Y')}.")
                 st.rerun()
 
@@ -386,7 +405,18 @@ def pagina_distribuicao() -> None:
                         st.session_state.registro_processos = dados.get("registro_processos", [])
                         st.session_state.historico_cargos = dados.get("historico_cargos", list(CARGOS_INICIAIS))
                         st.session_state.ajustes_retorno = dados.get("ajustes_retorno", {})
-                        st.success("Backup restaurado com sucesso!")
+                        sobrescrever_aba(
+                            "registro_processos",
+                            CABECALHOS_PADRAO["registro_processos"],
+                            st.session_state.registro_processos,
+                        )
+                        sobrescrever_aba(
+                            "historico_cargos",
+                            CABECALHOS_PADRAO["historico_cargos"],
+                            st.session_state.historico_cargos,
+                        )
+                        salvar_ajustes_retorno(st.session_state.ajustes_retorno)
+                        st.success("Backup restaurado e salvo no Google Sheets!")
                         st.rerun()
                 except Exception as e:
                     st.error(f"Erro ao ler JSON: {e}")
