@@ -8,6 +8,7 @@ from core_dados import (
     subtrair_dias_uteis,
     ultimo_dia_mes,
 )
+from core_sheets import CABECALHOS_PADRAO, sobrescrever_aba
 
 TIPOS_AFASTAMENTO = [
     "Férias",
@@ -17,6 +18,14 @@ TIPOS_AFASTAMENTO = [
     "Afastamento legal",
     "Outro",
 ]
+
+
+def _persistir_afastamentos() -> None:
+    sobrescrever_aba(
+        "afastamentos",
+        CABECALHOS_PADRAO["afastamentos"],
+        st.session_state.afastamentos,
+    )
 
 
 def calcular_janelas_afastamento(
@@ -42,8 +51,8 @@ def obter_bloqueios_de_afastamentos(afastamentos: list[dict]) -> dict[str, set[d
         if not item.get("ativo", True):
             continue
         proc = item["procurador"]
-        atual = date.fromisoformat(item["inicio"])
-        fim = date.fromisoformat(item["fim"])
+        atual = date.fromisoformat(str(item["inicio"])[:10])
+        fim = date.fromisoformat(str(item["fim"])[:10])
         while atual <= fim:
             bloqueios_auto.setdefault(proc, set()).add(atual)
             atual += timedelta(days=1)
@@ -60,8 +69,8 @@ def afastamentos_ativos_para_distribuicao(
         if not item.get("ativo", True):
             continue
         j = calcular_janelas_afastamento(
-            date.fromisoformat(item["inicio"]),
-            date.fromisoformat(item["fim"]),
+            date.fromisoformat(str(item["inicio"])[:10]),
+            date.fromisoformat(str(item["fim"])[:10]),
             feriados,
         )
         if j["parar_processos"] <= data_referencia < j["retomar_processos"]:
@@ -94,8 +103,8 @@ def montar_texto_rodape_afastamentos(
         if not item.get("ativo", True):
             continue
         j = calcular_janelas_afastamento(
-            date.fromisoformat(item["inicio"]),
-            date.fromisoformat(item["fim"]),
+            date.fromisoformat(str(item["inicio"])[:10]),
+            date.fromisoformat(str(item["fim"])[:10]),
             feriados,
         )
         if not _intercepta_mes(j, ano, mes):
@@ -130,8 +139,8 @@ def gerar_relatorio_afastamentos_texto(
         if procurador_filtro != "Todos" and item["procurador"] != procurador_filtro:
             continue
         j = calcular_janelas_afastamento(
-            date.fromisoformat(item["inicio"]),
-            date.fromisoformat(item["fim"]),
+            date.fromisoformat(str(item["inicio"])[:10]),
+            date.fromisoformat(str(item["fim"])[:10]),
             feriados,
         )
         if j["inicio"].year != ano and j["fim"].year != ano:
@@ -184,6 +193,7 @@ def pagina_ferias() -> None:
                     "observacao": obs.strip(),
                     "ativo": True,
                 })
+                _persistir_afastamentos()
                 st.rerun()
 
     st.divider()
@@ -202,8 +212,8 @@ def pagina_ferias() -> None:
             continue
 
         j = calcular_janelas_afastamento(
-            date.fromisoformat(item["inicio"]),
-            date.fromisoformat(item["fim"]),
+            date.fromisoformat(str(item["inicio"])[:10]),
+            date.fromisoformat(str(item["fim"])[:10]),
             feriados,
         )
         status_txt = "ATIVO" if item.get("ativo", True) else "SUSPENSO"
@@ -223,11 +233,13 @@ def pagina_ferias() -> None:
                 lbl = "Suspender" if item.get("ativo", True) else "Reativar"
                 if st.button(lbl, key=f"tgl_{item['id']}"):
                     item["ativo"] = not item.get("ativo", True)
+                    _persistir_afastamentos()
                     st.rerun()
                 if st.button("Deslançar", key=f"del_{item['id']}"):
                     st.session_state.afastamentos = [
                         x for x in st.session_state.afastamentos if x["id"] != item["id"]
                     ]
+                    _persistir_afastamentos()
                     st.rerun()
 
     st.divider()
@@ -245,6 +257,7 @@ def pagina_ferias() -> None:
             dados = json.load(arq)
             if isinstance(dados, list):
                 st.session_state.afastamentos = dados
+                _persistir_afastamentos()
                 st.rerun()
 
     with st.expander("Relatório sob demanda (para enviar aos procuradores)", expanded=False):
