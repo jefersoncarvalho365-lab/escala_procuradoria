@@ -1,17 +1,23 @@
 import streamlit as st
-from core_sheets import ler_aba_como_lista
+from core_dados import FERIADOS_GERAIS_PADRAO, NOMES_PROCURADORES
+from core_sheets import carregar_escalas_salvas, ler_aba_como_lista
 from modulo_distribuicao import CARGOS_INICIAIS, pagina_distribuicao
+from modulo_escala import pagina_escala
 from modulo_ferias import pagina_ferias
 
-st.set_page_config(page_title="Procuradoria — Escala e Distribuição", layout="wide")
+st.set_page_config(page_title="Sistema da Procuradoria", page_icon="⚖️", layout="wide")
 
 
-def _carregar_estado_inicial() -> None:
-    st.session_state.setdefault("feriados", set())
+def _inicializar_estado() -> None:
+    st.session_state.setdefault("feriados", dict(FERIADOS_GERAIS_PADRAO))
+    st.session_state.setdefault("bloqueios", {n: set() for n in NOMES_PROCURADORES})
+    st.session_state.setdefault("pedidos", {n: set() for n in NOMES_PROCURADORES})
+    st.session_state.setdefault("ultima_semana_por_mes", {})
     st.session_state.setdefault("afastamentos", [])
     st.session_state.setdefault("historico_cargos", list(CARGOS_INICIAIS))
     st.session_state.setdefault("registro_processos", [])
     st.session_state.setdefault("ajustes_retorno", {})
+    st.session_state.setdefault("escalas_salvas", {})
 
     if st.session_state.get("sheets_carregado"):
         return
@@ -47,22 +53,27 @@ def _carregar_estado_inicial() -> None:
                     ajustes[nome] = 0.0
         st.session_state.ajustes_retorno = ajustes
 
+    escalas = carregar_escalas_salvas()
+    if escalas:
+        st.session_state.escalas_salvas = escalas
+        for chave, info in escalas.items():
+            if info.get("ultima_semana"):
+                st.session_state.ultima_semana_por_mes[chave] = info["ultima_semana"]
+
     st.session_state.sheets_carregado = True
 
 
-_carregar_estado_inicial()
+_inicializar_estado()
 
 with st.sidebar:
-    st.title("Procuradoria Jurídica")
-    pagina = st.radio(
-        "Navegação",
-        ["Férias e Afastamentos", "Distribuição de Processos"],
-    )
-    if st.button("Recarregar do Google Sheets"):
+    if st.button("🔄 Recarregar do Google Sheets", use_container_width=True):
         st.session_state.pop("sheets_carregado", None)
         st.rerun()
 
-if pagina == "Férias e Afastamentos":
-    pagina_ferias()
-else:
-    pagina_distribuicao()
+nav = st.navigation([
+    st.Page(pagina_escala, title="Escala Mensal", icon="📅"),
+    st.Page(pagina_ferias, title="Férias e Afastamentos", icon="🏖️"),
+    st.Page(pagina_distribuicao, title="Distribuição de Processos", icon="📂"),
+])
+nav.run()
+
