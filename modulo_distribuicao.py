@@ -169,9 +169,9 @@ def pagina_distribuicao() -> None:
     with aba_dist:
         c_dt, c_num, c_tipo = st.columns([1.1, 1.5, 1.8])
         with c_dt:
-            data_ref = st.date_input("Data de distribuição", value=date(2027, 1, 15))
+            data_ref = st.date_input("Data de distribuição", value=date.today())
         with c_num:
-            num_proc = st.text_input("Nº do processo / SEI", placeholder="Ex.: 00123/2027")
+            num_proc = st.text_input("Nº do processo / SEI", placeholder="Ex.: 3535606.413.00000000/2027-99")
         with c_tipo:
             tipo_sel = st.selectbox("Tipo de processo", list(TIPOS_PROCESSO.keys()))
 
