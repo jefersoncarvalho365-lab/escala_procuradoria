@@ -3,6 +3,7 @@ from datetime import date, timedelta
 import streamlit as st
 import streamlit.components.v1 as components
 from core_dados import FERIADOS_GERAIS_PADRAO, MESES_PT, NOMES_PROCURADORES
+from core_sheets import salvar_escala_mes
 from modulo_ferias import (
     montar_texto_rodape_afastamentos,
     obter_bloqueios_de_afastamentos,
@@ -179,6 +180,19 @@ def montar_html_escala(semanas: list[list[dict]], titulo: str, observacoes: str 
 </html>"""
 
 
+def _serializar_semanas_escala(semanas: list[list[dict]]) -> list[list[dict]]:
+    saida = []
+    for semana in semanas:
+        linha = []
+        for d in semana:
+            item = dict(d)
+            if hasattr(item.get("data"), "isoformat"):
+                item["data"] = item["data"].isoformat()
+            linha.append(item)
+        saida.append(linha)
+    return saida
+
+
 def pagina_escala() -> None:
     st.title("Escala da Procuradoria Jurídica")
 
@@ -236,8 +250,20 @@ def pagina_escala() -> None:
 
         semanas = aplicar_feriados_e_eventos(gerar_semanas_mes(ano, mes), st.session_state.feriados)
         ano_ant, mes_ant = (ano - 1, 12) if mes == 1 else (ano, mes - 1)
-        ultima_ant = st.session_state.ultima_semana_por_mes.get((ano_ant, mes_ant), [])
-        mapa_ant = {d["data"]: list(d["procuradores"]) for d in ultima_ant}
+        chave_mes = f"{ano}-{mes:02d}"
+        chave_ant = f"{ano_ant}-{mes_ant:02d}"
+
+        ultima_ant = (
+            st.session_state.ultima_semana_por_mes.get((ano_ant, mes_ant))
+            or st.session_state.ultima_semana_por_mes.get(chave_ant)
+            or []
+        )
+        mapa_ant = {}
+        for d in ultima_ant:
+            dt_val = d["data"]
+            if isinstance(dt_val, str):
+                dt_val = date.fromisoformat(dt_val[:10])
+            mapa_ant[dt_val] = list(d["procuradores"])
 
         for idx_s, semana in enumerate(semanas):
             meta = definir_meta_dias_semana(semana)
@@ -253,10 +279,16 @@ def pagina_escala() -> None:
                 escalar_procurador_na_semana(semana, nome, procuradores[nome], meta, esc_sem.get(nome, []))
             garantir_cobertura_minima_semana(semana, procuradores, NOMES_PROCURADORES, esc_sem)
 
+        ultima_sem_serializada = [
+            {"data": d["data"].isoformat(), "procuradores": list(d["procuradores"])}
+            for d in semanas[-1]
+        ] if semanas else []
+
         if semanas:
             st.session_state.ultima_semana_por_mes[(ano, mes)] = [
                 {"data": d["data"], "procuradores": list(d["procuradores"])} for d in semanas[-1]
             ]
+            st.session_state.ultima_semana_por_mes[chave_mes] = ultima_sem_serializada
 
         obs_rodape = montar_texto_rodape_afastamentos(
             st.session_state.afastamentos, ano, mes, st.session_state.feriados, observacoes
@@ -264,11 +296,46 @@ def pagina_escala() -> None:
         titulo_mes = f"{MESES_PT[mes]} {ano}"
         html_final = montar_html_escala(semanas, titulo_mes, obs_rodape)
 
-        st.download_button(
-            f"Baixar HTML ({titulo_mes})",
-            data=html_final.encode("utf-8"),
-            file_name=f"Escala_{mes:02d}_{ano}_Impressao.html",
-            mime="text/html",
-            type="primary",
+        obs_salva = st.text_input(
+            "Observação para o histórico no Sheets (opcional)",
+            key=f"obs_escala_{chave_mes}",
+            placeholder="Ex.: fechada após ajuste de férias",
         )
+        c_dl, c_sv = st.columns([1.6, 1.4])
+        with c_dl:
+            st.download_button(
+                f"Baixar HTML ({titulo_mes})",
+                data=html_final.encode("utf-8"),
+                file_name=f"Escala_{mes:02d}_{ano}_Impressao.html",
+                mime="text/html",
+                type="primary",
+                use_container_width=True,
+            )
+        with c_sv:
+            if st.button("💾 Salvar escala do mês", key=f"btn_salvar_escala_{chave_mes}", use_container_width=True):
+                payload = {
+                    "titulo": titulo_mes,
+                    "observacoes_rodape": obs_rodape,
+                    "ultima_semana": ultima_sem_serializada,
+                    "semanas": _serializar_semanas_escala(semanas),
+                }
+                ok = salvar_escala_mes(
+                    chave_mes=chave_mes,
+                    ano=int(ano),
+                    mes=int(mes),
+                    dados_escala=payload,
+                    ultima_semana=str(ultima_sem_serializada),
+                    observacao=obs_salva.strip(),
+                )
+                if ok:
+                    st.session_state.setdefault("escalas_salvas", {})[chave_mes] = {
+                        "chave_mes": chave_mes,
+                        "ano": int(ano),
+                        "mes": int(mes),
+                        "ultima_semana": str(ultima_sem_serializada),
+                        "observacao": obs_salva.strip(),
+                        "dados": payload,
+                    }
+                    st.success(f"Escala de {chave_mes} salva na aba escalas_salvas.")
+
         components.html(html_final, height=580, scrolling=True)
